@@ -269,7 +269,8 @@
       genericResidents: [],
       nextGenericId: 1,
       relations: {},
-      flags: { introSeen: false, enteredCastle: false, festivalHeld: false, festivalDay: null, chapelBuilt: false },
+      flags: { introSeen: false, enteredCastle: false, festivalHeld: false, festivalDay: null, chapelBuilt: false, expVisited: false },
+      expGuideIndex: 0,
       lastMeal: { day: 1, fed: true, upkeep: 0, residents: 0 },
       stats: { hired: 0, built: 0, soldWood: 0, soldStone: 0, soldFood: 0, playSeconds: 0 },
       log: [
@@ -311,7 +312,11 @@
     s.weather = ["clear", "cloudy", "rain"].indexOf(s.weather) >= 0 ? s.weather : "clear";
     s.view = ["outdoor", "indoor", "expansion", "land"].indexOf(s.view) >= 0 ? s.view : "outdoor";
     s.guideIndex = clamp(Number(s.guideIndex) || 0, 0, D.GUIDE.length);
-    s.flags = Object.assign({ introSeen: true, enteredCastle: false, festivalHeld: false, festivalDay: null, chapelBuilt: false }, raw.flags || {});
+    s.flags = Object.assign({ introSeen: true, enteredCastle: false, festivalHeld: false, festivalDay: null, chapelBuilt: false, expVisited: false }, raw.flags || {});
+    // 扩建层引导：旧存档若已举办过庆典则视为已玩过扩建层，不再重复引导
+    s.expGuideIndex = raw.expGuideIndex === undefined
+      ? (s.flags.festivalHeld ? EXP_GUIDE.length : 0)
+      : clamp(Number(raw.expGuideIndex) || 0, 0, EXP_GUIDE.length);
     s.lastMeal = Object.assign({ day: 1, fed: true, upkeep: 0, residents: 0 }, raw.lastMeal || {});
     s.stats = Object.assign({ hired: 0, built: 0, soldWood: 0, soldStone: 0, soldFood: 0, playSeconds: 0 }, raw.stats || {});
     if (!Array.isArray(s.log)) s.log = base.log;
@@ -437,6 +442,15 @@
       D.TILE_PACKS.forEach(function (p) { cleanStock[p.id] = Math.max(0, Math.floor(Number(stock[p.id]) || 0)); });
       s.tileStock.push(cleanStock);
     }
+    // 地砖库存统一存进仓库（全楼层共用）：旧存档里按层存的库存并入仓库
+    const wh = {};
+    D.TILE_PACKS.forEach(function (p) {
+      let n = Math.max(0, Math.floor(Number(s.warehouseTiles[p.id]) || 0));
+      s.tileStock.forEach(function (st) { n += st[p.id] || 0; });
+      if (n > 0) wh[p.id] = n;
+    });
+    s.warehouseTiles = wh;
+    s.tileStock = s.tileStock.map(function () { return {}; });
     s.expansionFloorCount = clamp(Math.floor(Number(raw.expansionFloorCount) || 1), 1, D.MAX_FLOORS);
     // 有房间的楼层必须计入解锁层数
     s.expansionFloors.forEach(function (floor, i) {
@@ -524,7 +538,7 @@
 
   function peekSave() {
     try {
-      const raw = localStorage.getItem(D.SAVE_KEY);
+      const raw = storageGet(D.SAVE_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw);
       return parsed && parsed.version === D.VERSION ? parsed : null;
@@ -541,7 +555,7 @@
     if (!started || !state) return;
     try {
       state.lastSavedAt = Date.now();
-      localStorage.setItem(D.SAVE_KEY, JSON.stringify(state));
+      if (!storageSet(D.SAVE_KEY, JSON.stringify(state))) throw new Error("save failed");
       saveExists = true;
       ui.lastSavedAt = state.lastSavedAt;
       if (!silent) updateSaveStatus();
@@ -561,8 +575,20 @@
     el.textContent = "已保存 · " + hh + ":" + mm;
   }
 
-  function safeStorageGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-  function safeStorageSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } }
+  // 存储：小红书容器内由 storage.js 提供 window.CastleStore（优先用容器 Storage API），否则用浏览器 localStorage
+  function storageGet(k) {
+    const S = window.CastleStore;
+    if (S) return S.getItem(k);
+    return localStorage.getItem(k);
+  }
+  function storageSet(k, v) {
+    const S = window.CastleStore;
+    if (S) return S.setItem(k, v) !== false;
+    localStorage.setItem(k, v);
+    return true;
+  }
+  function safeStorageGet(k) { try { return storageGet(k); } catch (e) { return null; } }
+  function safeStorageSet(k, v) { try { storageSet(k, v); } catch (e) { /* ignore */ } }
 
   /* =========================================================
      开始 / 继续
@@ -618,7 +644,7 @@
     setSpeedButtons(1);
     renderAll(true);
     saveState(true);
-    showIntroDialogue();
+    openRenameModal(true);
   }
 
   function continueGame() {
@@ -637,14 +663,16 @@
     setSpeedButtons(1);
     renderAll(true);
     updateSaveStatus();
-    toast("欢迎回来，殿下。风息堡等了你 " + state.day + " 天。", "gold", "crest");
+    toast("欢迎回来，殿下。" + cname() + "等了你 " + state.day + " 天。", "gold", "crest");
   }
+
+  function cname() { return (state && state.castleName) || "风息堡"; }
 
   function showIntroDialogue() {
     showDialogue({
       npc: "samuel",
       lines: [
-        "殿下，您终于回来了。城堡只剩断墙，地窖里还剩一点木材和金币。" + (state && state.castleName ? "它曾叫「" + state.castleName + "」。你要换一个名字吗？" : ""),
+        "殿下，您终于回来了。" + cname() + "只剩断墙，地窖里还剩一点木材和金币。",
         "先在城门口请木匠巴特。修好伐木场，他就会自动生产木材。",
         "木材不仅能修房子，也能卖给门口的行商换金币。有了金币，才能请石匠、农夫，打开更多区域。",
         "记住：每个人每天都要吃饭。吃得饱，大家干活才更快。城堡里还有很多房间在等我们。"
@@ -1334,6 +1362,33 @@
     return 4 + Math.min(state.kitchenFresh || 0, 20);
   }
 
+  // 每日口粮消耗（居民口粮 - 厨房减免 + 商铺 + 菜品）
+  function dailyFoodUpkeep() {
+    const shopUpkeep = D.SHOPS.filter(function (sh) { return state.shops[sh.id].status === "built"; }).length + landShopBuiltCount();
+    return Math.max(0, totalFoodNeed() - kitchenFoodReduction()) + shopUpkeep + menuUpkeep();
+  }
+
+  // 食物预测：明天厨房产出 - 明天消耗；库存还能撑几天
+  function foodForecast() {
+    const kitchenOk = state.buildings.kitchen.status === "built";
+    const prod = kitchenOk ? kitchenDailyOutput() : 0;
+    const upkeep = dailyFoodUpkeep();
+    const net = prod - upkeep;
+    const food = Math.floor(state.resources.food || 0);
+    const days = net >= 0 ? Infinity : Math.floor(food / -net);
+    return { prod: prod, upkeep: upkeep, net: net, food: food, days: days, fresh: state.kitchenFresh || 0 };
+  }
+
+  function foodChainHTML() {
+    const f = foodForecast();
+    return '<div class="food-chain"><b>食物从哪来、到哪去</b><br>' +
+      '① 田里收获：作物直接给<b>食物</b>和金币，同时存 6 份<b>新鲜食材</b>（现有 ' + f.fresh + '），再给 2 份作物留着做菜。<br>' +
+      '② 每天黎明：厨房做出 <b>4 + 新鲜食材（最多 20）</b> 份食物，新鲜食材随之用掉。<br>' +
+      '③ 同一时刻居民开饭：每人 1 份，厨房减免一部分，商铺、菜品也要吃。<br>' +
+      '<b>预计明天：+' + f.prod + ' − ' + f.upkeep + ' = ' + (f.net >= 0 ? "+" : "") + f.net + '</b>，库存 ' + f.food + (f.net < 0 ? "，约够 " + f.days + " 天" : "，吃得消") + '。' +
+      (f.net < 0 ? '<br><b>建议</b>：多种几块田并及时收获，或去行商买食物。' : '') + '</div>';
+  }
+
   function onNewDay() {
     state.day += 1;
     growLandCrops();
@@ -1341,7 +1396,7 @@
     const madeFood = kitchenDailyOutput();
     state.kitchenFresh = Math.max(0, freshBefore - Math.min(freshBefore, 20));
     state.resources.food = (state.resources.food || 0) + madeFood;
-    addLog("厨房做出 " + madeFood + " 份食物（基础 5 + 新鲜食材 " + Math.min(freshBefore || 0, 20) + "）。", "good");
+    addLog("厨房做出 " + madeFood + " 份食物（基础 4 + 新鲜食材 " + Math.min(freshBefore || 0, 20) + "）。", "good");
     const expired = [];
     state.menus.forEach(function (id) {
       if (state.menuDays[id] == null) state.menuDays[id] = 3;
@@ -1363,11 +1418,9 @@
     state.trade = { day: state.day, bought: { wood: 0, stone: 0, food: 0 } };
     state.weather = pickWeather();
     const residents = countResidents();
-    const reduction = kitchenFoodReduction();
     const shopUpkeep = D.SHOPS.filter(function (sh) { return state.shops[sh.id].status === "built"; }).length + landShopBuiltCount();
-    const menuFood = menuUpkeep();
     const need = totalFoodNeed();
-    const upkeep = Math.max(0, need - reduction) + shopUpkeep + menuFood;
+    const upkeep = dailyFoodUpkeep();
     let fed = true;
     if (ui.debugMode) {
       fed = true;
@@ -1412,6 +1465,12 @@
         ? "早餐时间：消耗 " + upkeep + " 份食物。居民干劲十足，生产效率 " + (efficiencyInfo().percent >= 0 ? "+" : "") + efficiencyInfo().percent + "%。"
         : "粮仓空了！今天的生产效率会大幅下降。去行商买点食物，或者让农夫加快生产。",
         fed ? "good" : "bad", fed ? "food" : "leaf");
+    }
+    if (residents > 0 && fed) {
+      const ff = foodForecast();
+      if (ff.net < 0 && ff.days <= 2) {
+        setTimeout(function () { toast("食物快不够了：每天亏 " + (-ff.net) + " 份，库存只够 " + ff.days + " 天。去领地收获作物（新鲜食材能让厨房多出食物），或向行商买。", "bad", "food"); }, 1200);
+      }
     }
     const sat = satisfactionInfo();
     if (sat.score < 30 && state.genericResidents.length > 0) {
@@ -1520,7 +1579,7 @@
     state.stats.hired += 1;
     const area = BUILDING_MAP[w.area];
     if (area && state.buildings[area.id].status === "locked") state.buildings[area.id].status = "available";
-    addLog(w.name + " 加入了风息堡。" + w.quirk, "good");
+    addLog(w.name + " 加入了" + cname() + "。" + w.quirk, "good");
     toast(w.name + " 加入了！" + (area ? "「" + area.name + "」现在可以建造。" : ""), "gold", "people");
     A.sfx("hire");
     ui.guideSig = "";
@@ -1615,7 +1674,7 @@
     if (b.id === "chapel") {
       state.flags.chapelBuilt = true;
       addLog("礼拜堂修复完成。彩窗重新亮了起来。", "good");
-      toast("礼拜堂修复完成！风息堡重新完整了。", "gold", "crest");
+      toast("礼拜堂修复完成！" + cname() + "重新完整了。", "gold", "crest");
     }
     if (b.id === "kitchen") {
       addLog("厨房菜单开放：可以购买菜品，提高居民金币收入。", "good");
@@ -1763,7 +1822,7 @@
       '<div><span>商铺加成</span><b>+' + Math.round(menuShopBonus() * 100) + "%</b></div>" +
       '<div><span>每日食物需求</span><b>' + totalFoodNeed() + " /天</b></div>" +
       '<div><span>厨房今日产出</span><b>+' + kitchenDailyOutput() + " /天</b></div>" +
-      '<div><span>新鲜食材</span><b>' + (state.kitchenFresh || 0) + "</b></div></div>" +
+      '<div><span>新鲜食材</span><b>' + (state.kitchenFresh || 0) + "</b></div></div>" + foodChainHTML() +
       (note ? '<p class="modal-copy" style="margin-top:8px">' + escapeHTML(note) + "</p>" : '<p class="modal-copy" style="margin-top:8px">做菜需要金币、食物和 1 份对应作物；每道菜供应 4 天，同时提升居民收入与所有商铺收入。</p>') +
       '<div class="menu-list">' + rows + "</div>" +
       '<div class="modal-actions"><span class="modal-note">菜单收入也受「吃饱」和商铺加成影响</span>' +
@@ -1959,8 +2018,107 @@
     return D.GUIDE[state.guideIndex] || null;
   }
 
+  /* 扩建层引导：扩建层开放后，一步步带玩家去扩建层 → 买房 → 买砖铺砖 → 摆装饰 */
+  function tileTotal() {
+    const w = state.warehouseTiles || {};
+    return Object.keys(w).reduce(function (n, k) { return n + (w[k] || 0); }, 0);
+  }
+  function placedTileTotal() {
+    return (state.floorTiles || []).reduce(function (n, f) { return n + Object.keys(f || {}).length; }, 0);
+  }
+  function anyExpansionRoom() {
+    return (state.expansionFloors || []).some(function (_, i) { return floorRoomList(i).length > 0; });
+  }
+  function anyDecorPlaced() {
+    return (state.decor || []).some(function (l) { return l && l.length > 0; });
+  }
+  const EXP_GUIDE = [
+    {
+      id: "exp_visit", title: "前往扩建层",
+      desc: "扩建层开放了！点下面的金色按钮直接过去：那里可以自由摆放房间、装饰和地砖，也是招募新居民的地方。",
+      action: { type: "gotoExpansion" }, reward: { gold: 60, wood: 25, stone: 20 },
+      check: function (s) { return !!s.flags.expVisited || anyExpansionRoom(); },
+      progress: function (s) { return s.flags.expVisited ? "已到达" : "待前往"; }
+    },
+    {
+      id: "exp_room", title: "买一间房并放下",
+      desc: "点顶栏「工坊」→「房间」，买一间厕所，再在场景里点击绿色位置放下。房间是居民住下的前提。",
+      action: { type: "shopRoom" }, reward: { gold: 60 },
+      check: function () { return anyExpansionRoom(); },
+      progress: function () { return anyExpansionRoom() ? "1 / 1" : "0 / 1"; }
+    },
+    {
+      id: "exp_tile", title: "买地砖并铺设地面",
+      desc: "「工坊」→「地砖」里买几块砖（买下会存进仓库，不用马上铺），点「铺这种」进入装修模式，再点击或拖动地面铺砖。",
+      action: { type: "tile" }, reward: { gold: 50 },
+      check: function () { return placedTileTotal() > 0; },
+      progress: function () { return tileTotal() > 0 ? "仓库有 " + tileTotal() + " 块 · 待铺设" : (placedTileTotal() > 0 ? "已铺设" : "待购买"); }
+    },
+    {
+      id: "exp_decor", title: "摆一件装饰",
+      desc: "「工坊」→「装饰」买一件喜欢的摆设，点击场景里的绿色位置放下。装饰只属于当前楼层。",
+      action: { type: "shopDecor" }, reward: null,
+      check: function () { return anyDecorPlaced(); },
+      progress: function () { return anyDecorPlaced() ? "1 / 1" : "0 / 1"; }
+    }
+  ];
+
+  function currentExpGuide() {
+    if (!state || !state.expansionUnlocked) return null;
+    return EXP_GUIDE[state.expGuideIndex] || null;
+  }
+
+  function checkExpGuide() {
+    if (!state || !state.expansionUnlocked) return false;
+    let changed = false;
+    let guard = 0;
+    while (guard++ < 5) {
+      const step = currentExpGuide();
+      if (!step || !step.check(state)) break;
+      const reward = grantReward(step.reward);
+      addLog("扩建引导完成：「" + step.title + "」" + (reward ? " 获得 " + reward : ""), "good");
+      toast("完成：" + step.title + (reward ? " · " + reward : ""), "gold", "check");
+      A.sfx("complete");
+      state.expGuideIndex += 1;
+      changed = true;
+    }
+    if (changed && !currentExpGuide()) {
+      setTimeout(function () { toast("扩建层的基本玩法都学会了，接下来自由布置、招募居民吧。", "gold", "crest"); }, 700);
+    }
+    return changed;
+  }
+
+  function skipExpGuide() {
+    if (!state) return;
+    state.expGuideIndex = EXP_GUIDE.length;
+    ui.guideSig = "";
+    renderAll(true);
+    saveState();
+    toast("已跳过扩建层引导。", "neutral", "arrow");
+  }
+
+  function performExpGuideAction(step) {
+    const a = step.action;
+    if (a.type === "gotoExpansion") { switchView("expansion"); return; }
+    if (state.view !== "expansion") switchView("expansion");
+    if (a.type === "shopRoom") openBuildShopModal("room");
+    else if (a.type === "shopDecor") openBuildShopModal("decor");
+    else if (a.type === "tile") {
+      const w = state.warehouseTiles || {};
+      const have = Object.keys(w).filter(function (k) { return (w[k] || 0) > 0; })[0];
+      if (have) {
+        ui.tileBrush = have; ui.tileTool = "paint";
+        closeModal(true);
+        enterDecorMode();
+        toast("已选中仓库里的地砖，点击或拖动地面铺设。", "gold", "sparkle");
+      } else openBuildShopModal("tile");
+    }
+  }
+
   function checkGuide() {
-    if (!state || state.flags.festivalHeld) return;
+    if (!state) return;
+    if (checkExpGuide()) { ui.guideSig = ""; renderAll(true); saveState(); }
+    if (state.flags.festivalHeld) return;
     let changed = false;
     let guard = 0;
     while (guard++ < 5) {
@@ -1994,6 +2152,8 @@
 
   function performGuideAction() {
     if (!started || ui.modalOpen) return;
+    const expStep = currentExpGuide();
+    if (expStep) { performExpGuideAction(expStep); return; }
     if (state.flags.festivalHeld) { showEndingModal(); return; }
     const step = currentGuide();
     if (!step) { toast("所有目标都完成了。继续经营城堡吧。", "good", "crown"); return; }
@@ -2049,7 +2209,7 @@
     }
     if (!state.flags.enteredCastle) {
       state.flags.enteredCastle = true;
-      addLog("你第一次走进了风息堡内部。房间里落满灰尘，但壁炉还能用。", "good");
+      addLog("你第一次走进了" + cname() + "内部。房间里落满灰尘，但壁炉还能用。", "good");
     }
     state.view = "indoor";
     if (window.CastleScene && window.CastleScene.hideTooltip) window.CastleScene.hideTooltip();
@@ -2070,7 +2230,7 @@
       return;
     }
     openModal(
-      modalHead("crest", "终章", "举办丰收庆典", "风息堡重新完整了。") +
+      modalHead("crest", "终章", "举办丰收庆典", cname() + "重新完整了。") +
       '<div class="modal-body"><p class="modal-copy">所有庭院和房间都已经修复。点亮大厅的灯，邀请居民们坐下来吃一顿热饭吧。</p>' +
       '<div class="modal-flavor">“殿下，城堡不是石头堆起来的，是人一砖一瓦住出来的。”</div>' +
       '<div class="modal-actions"><button class="btn btn-ghost" data-action="close-modal">再等等</button>' +
@@ -2129,7 +2289,7 @@
     state.flags.festivalDay = state.day;
     state.guideIndex = D.GUIDE.length;
     state.speed = ui.festivalPrevSpeed || 1;
-    addLog("丰收庆典在风息堡举行。所有居民聚在城堡门外，灯火和彩纸落满庭院。", "good");
+    addLog("丰收庆典在" + cname() + "举行。所有居民聚在城堡门外，灯火和彩纸落满庭院。", "good");
     ui.guideSig = "";
     saveState();
     renderAll(true);
@@ -2184,6 +2344,8 @@
     btn.hidden = !started || !state.expansionUnlocked;
     btn.classList.toggle("locked", !state.expansionUnlocked);
     btn.title = "工坊：房间 / 装饰 / 地砖";
+    const eg = currentExpGuide();
+    btn.classList.toggle("guide-glow", !!(eg && eg.id !== "exp_visit" && !ui.decorMode && !ui.placement));
   }
 
   function updateShopButton() {
@@ -2345,7 +2507,8 @@
     }).join(" · "));
     const chips = [];
     chips.push('<span class="daily-chip"><img src="' + I.icon("people") + '" alt="">居民 <b>' + residents + '</b>/' + residentCapacity() + "</span>");
-    chips.push('<span class="daily-chip" title="居民 ' + residents + '，厨房减免 ' + kitchenFoodReduction() + '，商铺 ' + shopUpkeep + '，菜品 ' + menuFood + '"><img src="' + I.icon("food") + '" alt="">口粮 <b>' + upkeep + "</b>/天</span>");
+    const ff = foodForecast();
+    chips.push('<span class="daily-chip ' + (ff.net < 0 ? "bad" : "good") + '" title="每天：厨房产出 +' + ff.prod + '（4 + 新鲜食材 ' + ff.fresh + '），口粮消耗 −' + ff.upkeep + '（居民 ' + residents + '，厨房减免 ' + kitchenFoodReduction() + '，商铺 ' + shopUpkeep + '，菜品 ' + menuFood + '）"><img src="' + I.icon("food") + '" alt="">食物 <b>' + ff.food + "</b> " + (ff.net >= 0 ? "+" : "") + ff.net + "/天</span>");
     chips.push('<span class="daily-chip"><img src="' + I.icon("sparkle") + '" alt="">效率 <b>' + (eff.percent >= 0 ? "+" : "") + eff.percent + "%</b></span>");
     chips.push('<span class="daily-chip ' + (eff.satisfaction.score >= 55 ? "good" : "bad") + '" title="' + satTitle + '">满意 <b>' + eff.satisfaction.score + "</b></span>");
     el.innerHTML = chips.join("");
@@ -2391,6 +2554,8 @@
     }
     const sig = [
       state.guideIndex,
+      state.expGuideIndex,
+      state.expansionUnlocked ? tileTotal() : "",
       constructionSig,
       state.view,
       state.flags.festivalHeld ? "f" : "",
@@ -2413,6 +2578,15 @@
   /* =========================================================
      顶栏目标
      ========================================================= */
+  function expGuideActionInfo(step) {
+    const t = step.action.type;
+    if (t === "gotoExpansion") return { label: state.view === "expansion" ? "已在扩建层" : "前往扩建层 ▸", cls: "btn-gold" };
+    if (t === "shopRoom") return { label: "打开工坊 · 买房间", cls: "btn-gold" };
+    if (t === "shopDecor") return { label: "打开工坊 · 买装饰", cls: "btn-gold" };
+    if (t === "tile") return { label: tileTotal() > 0 ? "去铺地砖 ▸" : "打开工坊 · 买地砖", cls: "btn-gold" };
+    return { label: "继续", cls: "btn-gold" };
+  }
+
   function guideActionInfo(step) {
     if (!step) return { label: "完成", cls: "btn-wood" };
     const a = step.action;
@@ -2452,6 +2626,30 @@
   function renderGuideBar() {
     const bar = $("#topObjective");
     if (!bar || !state) return;
+    const ex = currentExpGuide();
+    if (ex) {
+      const exAction = expGuideActionInfo(ex);
+      const exProgress = ex.progress ? ex.progress(state) : "";
+      const exReward = ex.reward ? Object.keys(ex.reward).map(function (k) {
+        return '<span class="top-obj-reward"><img src="' + I.icon(D.RESOURCES[k].icon) + '" alt="">+' + ex.reward[k] + '</span>';
+      }).join("") : "";
+      const base = currentGuide();
+      const festivalPending = !state.flags.festivalHeld && base && base.action && base.action.type === "festival";
+      bar.innerHTML =
+        '<span class="top-obj-badge">扩</span>' +
+        '<div class="top-obj-copy">' +
+        '<div class="top-obj-kicker">扩建层引导 · ' + (state.expGuideIndex + 1) + " / " + EXP_GUIDE.length + '</div>' +
+        '<div class="top-obj-title">' + ex.title + '</div>' +
+        '<div class="top-obj-meta">' +
+        (exProgress ? '<span class="top-obj-progress">' + exProgress + '</span>' : "") + exReward +
+        '</div></div>' +
+        '<div class="top-obj-actions">' +
+        '<button class="btn ' + exAction.cls + ' top-obj-main" data-action="guide">' + escapeHTML(exAction.label) + '</button>' +
+        (festivalPending ? '<button class="btn btn-wood btn-small top-obj-trade" data-action="festival">举办庆典</button>' : "") +
+        '<button class="btn btn-ghost btn-small top-obj-trade" data-action="exp-guide-skip" title="跳过扩建层引导">跳过</button>' +
+        '</div>';
+      return;
+    }
     if (state.flags.festivalHeld) {
       bar.innerHTML =
         '<span class="top-obj-badge">终</span>' +
@@ -2499,7 +2697,10 @@
     const hint = $("#hintText");
     if (!hint || !state) return;
     let text = "";
-    if (state.flags.festivalHeld) {
+    const exStep = currentExpGuide();
+    if (exStep) {
+      text = exStep.desc;
+    } else if (state.flags.festivalHeld) {
       text = state.expansionUnlocked
         ? "城堡扩建层已经开放：点击画面上方「扩建层」，建造新房间，邀请戴面具的居民。"
         : "庆典结束了，但炉火还在烧。可以继续经营，或回顾庆典。";
@@ -2532,6 +2733,10 @@
     }
     if (view === "land" && state.view === "land") return;
     state.view = view;
+    if (view === "expansion" && !state.flags.expVisited) {
+      state.flags.expVisited = true;
+      setTimeout(checkGuide, 200);
+    }
     state.currentFloor = Math.max(0, Math.min(state.expansionFloorCount - 1, state.currentFloor || 0));
     if (view === "indoor") state.flags.enteredCastle = true;
     if (window.CastleScene && window.CastleScene.hideTooltip) window.CastleScene.hideTooltip();
@@ -2558,6 +2763,8 @@
         if (b.dataset.view === "expansion") {
           b.hidden = !state.expansionUnlocked;
           b.disabled = !state.expansionUnlocked;
+          const eg = currentExpGuide();
+          b.classList.toggle("guide-glow", !!(eg && eg.id === "exp_visit" && state.view !== "expansion"));
         }
       });
     }
@@ -2737,32 +2944,59 @@
     );
   }
 
-  function openRenameModal() {
+  function openRenameModal(first) {
+    ui.namingIntro = !!first;
+    const head = modalHead("crest", first ? "开局 · 命名" : "命名你的城堡", "给城堡起个名字", first ? "先给这座废墟起个名字吧，最多 14 个字；这个名字会出现在各个地方。" : "最多 14 个字；这个名字会出现在各个地方。");
+    const headHTML = first ? head.replace(/<button class="modal-close"[\s\S]*?<\/button>/, "") : head;
     openModal(
-      modalHead("crest", "命名你的城堡", "给城堡起个名字", "最多 14 个字；这个名字会出现在各个地方。") +
-      '<div class="modal-body"><form onsubmit="return false" style="display:flex;gap:8px;align-items:center">' +
-      '<input class="rename-input" id="renameInput" type="text" maxlength="14" value="' + escapeHTML(state.castleName || "风息堡") + '" placeholder="城堡名字" autofocus>' +
-      '<button class="btn btn-gold" data-action="rename-confirm">确认</button></form>' +
-      '<div class="modal-actions" style="margin-top:10px"><button class="btn btn-ghost" data-action="close-modal">取消</button></div></div>',
-      { className: "modal-rename" }
+      headHTML +
+      '<div class="modal-body"><form id="renameForm" onsubmit="return false" style="display:flex;gap:8px;align-items:center">' +
+      '<input class="rename-input" id="renameInput" type="text" maxlength="14" autocomplete="off" value="' + escapeHTML(state.castleName || "风息堡") + '" placeholder="输入城堡名字">' +
+      '<button type="button" class="btn btn-gold" data-action="rename-confirm">确认</button></form>' +
+      '<div class="modal-actions" style="margin-top:10px">' +
+      (first ? '<button class="btn btn-ghost" data-action="rename-skip">沿用「' + escapeHTML(state.castleName || "风息堡") + '」</button>'
+             : '<button class="btn btn-ghost" data-action="close-modal">取消</button>') +
+      '</div></div>',
+      { className: "modal-rename", dismissible: !first }
     );
-    setTimeout(function () { var inp = $("#renameInput"); if (inp) { inp.focus(); inp.select(); } }, 120);
+    setTimeout(function () {
+      const inp = $("#renameInput");
+      if (!inp) return;
+      inp.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") { e.preventDefault(); applyRename(); }
+        e.stopPropagation();
+      });
+      inp.focus(); inp.select();
+    }, 120);
+  }
+
+  function finishNaming() {
+    if (!ui.namingIntro) return false;
+    ui.namingIntro = false;
+    closeModal(true);
+    showIntroDialogue();
+    return true;
   }
 
   function applyRename() {
     const inp = $("#renameInput");
     const name = (inp && inp.value && inp.value.trim()) ? inp.value.trim().slice(0, 14) : null;
-    if (!name) return;
+    if (!name) { if (inp) inp.focus(); return; }
     state.castleName = name;
     addLog("城堡命名为「" + name + "」。", "good");
-    toast("城堡已命名为「" + name + "」。重新看看各处吧。", "gold", "crest");
     A.sfx("complete");
-    closeModal(true);
     renderAll(true);
-    saveState();
+    saveState(true);
+    if (finishNaming()) {
+      toast("城堡定名为「" + name + "」。", "gold", "crest");
+      return;
+    }
+    toast("城堡已命名为「" + name + "」。重新看看各处吧。", "gold", "crest");
+    closeModal(true);
   }
 
   function openCastleModal() {
+    const cn = cname();
     const built = D.countBuilt(state);
     const out = D.countBuilt(state, "outdoor");
     const inside = D.countBuilt(state, "indoor");
@@ -2971,7 +3205,7 @@
       '<p class="resident-quirk">“' + w.quirk + '”</p>' +
       '<div class="resident-perk"><img src="' + I.icon("sparkle") + '" alt=""><span><b>' + w.traitName + "</b> · " + w.traitDesc + "</span></div>" +
       '<p class="modal-copy" style="margin-top:10px">从今天起，' + w.name + " 每天会消耗 1 份食物，但也会让所有人都干得更快。</p>" +
-      '<div class="modal-actions"><button class="btn btn-gold" data-action="close-modal">欢迎加入风息堡</button></div></div></div>',
+      '<div class="modal-actions"><button class="btn btn-gold" data-action="close-modal">欢迎加入' + escapeHTML(cname()) + '</button></div></div></div>',
       { className: "modal-resident" }
     );
     A.sfx("hire");
@@ -2983,13 +3217,13 @@
     closeModal(true);
     openModal(
       '<div class="ending-head"><img src="' + I.icon("crest") + '" alt="">' +
-      '<div class="ending-kicker">风息堡 · 第 ' + state.day + " 天</div>" +
+      '<div class="ending-kicker">' + escapeHTML(cname()) + ' · 第 ' + state.day + " 天</div>" +
       '<h3 class="ending-title">灯火长明</h3>' +
       '<div class="ending-sub">A CASTLE ALIVE AGAIN</div></div>' +
       '<div class="ending-copy">你推开窗。大厅里有人唱歌，厨房里的汤还冒着热气，<br>' +
       '每个房间、每个人，把整座城堡都照亮了。<br><br>' +
       '二十年前的大火烧掉了屋顶，却没能烧掉人们回来的理由。<br>' +
-      '今晚，风息堡重新成为了家。</div>' +
+      '今晚，' + escapeHTML(cname()) + '重新成为了家。</div>' +
       '<div class="ending-stats">' +
       '<div class="ending-stat"><span>经营天数</span><b>' + state.day + "</b></div>" +
       '<div class="ending-stat"><span>修复区域</span><b>' + D.countBuilt(state) + " / " + D.COMPLETION_TOTAL + "</b></div>" +
@@ -3011,6 +3245,10 @@
     updateTopbar();
     const objTitle = $("#topObjTitle");
     if (objTitle) objTitle.textContent = ((state && state.castleName) || "风息堡") + "的日常";
+    const tw = $(".time-widget");
+    if (tw) tw.title = cname() + "的日与夜";
+    const sceneCv = $("#scene");
+    if (sceneCv) sceneCv.setAttribute("aria-label", cname() + "场景");
     updateMenuButton();
     updateShopButton();
     updateBuildShopButton();
@@ -3453,7 +3691,7 @@
     plot.ready = false;
     plot.plantedDay = state.day;
     addLog("第 " + (index + 1) + " 块田播下" + crop.name + "。", "good");
-    teach("sow", "第一次播种", "作物按天成熟，成熟后点田地收获：会得到作物库存和厨房新鲜食材。新鲜食材越多，厨房明天产出的食物越多。");
+    teach("sow", "第一次播种", "食物的链条：① 作物成熟后点田地收获 → 直接得到食物和金币，还会给厨房存 6 份「新鲜食材」；② 每天黎明厨房做出「4 + 新鲜食材（最多 20）」份食物；③ 居民每人每天吃 1 份。顶栏「食物 +N/天」就是净收支，为负就多种田。");
     toast("播下" + crop.name + "，约 " + crop.days + " 天成熟。", "good", "farm");
     A.sfx("build");
     closeModal(true);
@@ -3491,7 +3729,7 @@
     state.kitchenFresh = (state.kitchenFresh || 0) + 6;
     const gains = "「" + crop.name + "」×" + cropAmount + " · " + Object.keys(crop.harvest).map(function (k) { return D.RESOURCES[k].name + " +" + Math.round(crop.harvest[k] * yieldMult); }).join(" · ");
     addLog("收获第 " + (index + 1) + " 块田的" + crop.name + "：" + gains + "。", "good");
-    toast("收获" + crop.name + "：" + gains, "gold", "food");
+    toast("收获" + crop.name + "：" + gains + " · 新鲜食材 +6，明早厨房多出食物", "gold", "food");
     plot.crop = null;
     plot.growth = 0;
     plot.ready = false;
@@ -3555,6 +3793,7 @@
     const ready = plots.filter(function (p) { return p.ready; }).length;
     const growing = plots.filter(function (p) { return p.crop && !p.ready; }).length;
     let html = sectionHead("领地农田", open + "/" + D.LAND_PLOT_RECTS.length + " 已开垦");
+    html += foodChainHTML();
     html += '<div class="floor-compact-stats land-stats">' +
       '<div class="floor-stat"><span>成熟</span><b>' + ready + "</b></div>" +
       '<div class="floor-stat"><span>生长中</span><b>' + growing + "</b></div></div>";
@@ -3760,12 +3999,13 @@
     }
   }
 
-  function tileStockOf(floor) {
-    if (!state.tileStock[floor]) state.tileStock[floor] = {};
+  // 地砖库存 = 城堡仓库里的地砖：买下就入库，全楼层共用，不铺也不会丢
+  function tileStockOf() {
+    if (!state.warehouseTiles) state.warehouseTiles = {};
     D.TILE_PACKS.forEach(function (p) {
-      if (typeof state.tileStock[floor][p.id] !== "number") state.tileStock[floor][p.id] = 0;
+      if (typeof state.warehouseTiles[p.id] !== "number") state.warehouseTiles[p.id] = 0;
     });
-    return state.tileStock[floor];
+    return state.warehouseTiles;
   }
 
   function buyTilePack(id, count) {
@@ -3779,8 +4019,9 @@
     payCost(cost);
     const stock = tileStockOf(floor);
     stock[id] += n;
-    toast("买到 " + n + " 块「" + pack.name + "」地砖。", "good", "sparkle");
-    addLog("第 " + (floor + 1) + " 层补充了 " + n + " 块" + pack.name + "。", "good");
+    toast("买到 " + n + " 块「" + pack.name + "」，已存入仓库（现有 " + stock[id] + " 块）。", "good", "sparkle");
+    addLog("买了 " + n + " 块" + pack.name + "，存入仓库。", "good");
+    teach("warehouse", "买下的地砖会存进仓库", "地砖买下后先放进城堡仓库，不用马上铺，任意楼层需要时再取用；铺的时候从仓库里扣。");
     renderAll(true);
     saveState();
     if (ui.modalOpen) openBuildShopModal("tile");
@@ -3797,8 +4038,7 @@
     const f = state.currentFloor || 0;
     ui.tileHistory.push({
       floor: f,
-      tiles: Object.assign({}, state.floorTiles[f]),
-      stock: Object.assign({}, state.tileStock[f])
+      tiles: Object.assign({}, state.floorTiles[f])
     });
     if (ui.tileHistory.length > 40) ui.tileHistory.shift();
   }
@@ -3806,19 +4046,21 @@
   function undoTile() {
     const snap = ui.tileHistory.pop();
     if (!snap) { toast("没有可撤销的地砖操作。", "neutral", "arrow"); return; }
-    const floorNow = state.currentFloor || 0;
-    const nowTiles = state.floorTiles[floorNow] || {};
-    if (!state.warehouseTiles) state.warehouseTiles = {};
+    const stock = tileStockOf();
+    const nowTiles = state.floorTiles[snap.floor] || {};
+    // 当前有而快照里没有/不同的：收回仓库；快照里有而现在没有/不同的：从仓库取出（不足则视为补回）
     Object.keys(nowTiles).forEach(function (key) {
-      const id = nowTiles[key];
-      if (!snap.tiles[key]) state.warehouseTiles[id] = (state.warehouseTiles[id] || 0) + 1;
+      if (snap.tiles[key] !== nowTiles[key]) stock[nowTiles[key]] = (stock[nowTiles[key]] || 0) + 1;
+    });
+    Object.keys(snap.tiles).forEach(function (key) {
+      if (nowTiles[key] !== snap.tiles[key]) stock[snap.tiles[key]] = Math.max(0, (stock[snap.tiles[key]] || 0) - 1);
     });
     state.floorTiles[snap.floor] = snap.tiles;
-    state.tileStock[snap.floor] = snap.stock;
     teach("warehouse", "拆下来的地砖会进仓库", "撤销或擦掉的地砖会收进城堡仓库，之后可以在仓库里重新铺到任意楼层。");
     toast("已撤销上一步地砖操作。", "good", "arrow");
     A.sfx("page");
     renderAll(true);
+    setTileToolUI();
     saveState();
   }
 
@@ -3832,7 +4074,7 @@
     if (!state.warehouseTiles) state.warehouseTiles = {};
     state.warehouseTiles[cur] = (state.warehouseTiles[cur] || 0) + 1;
     teach("warehouse", "拆下来的地砖会进仓库", "用橡皮擦掉或用撤销回退的地砖会收进城堡仓库，之后可以在仓库里重新铺到任意楼层。");
-    if (!silent) { renderAll(true); saveState(); }
+    if (!silent) { renderAll(true); setTileToolUI(); saveState(); }
     return 1;
   }
 
@@ -3856,6 +4098,7 @@
     teach("tile", "第一次铺地砖", "地砖是铺在地板上的装饰层：点击铺一块、按住拖动铺一片，橡皮可以擦除，撤销可以回退。");
     A.sfx("page");
     renderAll(true);
+    setTileToolUI();
     saveState();
   }
 
@@ -3901,6 +4144,7 @@
       toast("铺了 " + placed + " 块地砖。", "good", "sparkle");
       A.sfx("build");
       renderAll(true);
+      setTileToolUI();
       saveState();
     } else if ((stock[ui.tileBrush] || 0) <= 0) {
       toast("这种地砖用完了，去「地砖」补货。", "bad", "coin");
@@ -3995,9 +4239,12 @@
     const hint = $("#placementHint");
     if (hint && ui.decorMode) {
       const tool = ui.tileTool || "paint";
-      hint.textContent = tool === "erase" ? "橡皮擦：拖动擦除地砖（会退回库存）"
+      const bp = ui.tileBrush ? D.TILE_PACKS.filter(function (p) { return p.id === ui.tileBrush; })[0] : null;
+      const left = bp ? ((state.warehouseTiles && state.warehouseTiles[bp.id]) || 0) : 0;
+      hint.textContent = tool === "erase" ? "橡皮擦：拖动擦除地砖（擦下的砖会回仓库）"
         : tool === "move" ? "移动：按住一片已铺地砖拖动，松手放下"
-        : "铺砖：点击铺一块，按住拖动铺一片 · 橡皮点击擦一块、拖动擦一片";
+        : bp ? "正在铺「" + bp.name + "」· 仓库剩 " + left + " 块 · 点击铺一块，按住拖动铺一片"
+        : "还没选地砖：点左边「选砖」从仓库挑，或点「买砖」去购买";
     }
   }
 
@@ -4012,6 +4259,10 @@
     document.body.classList.add("placement-on");
     const bar = $("#placementHint");
     if (bar) bar.textContent = "装修模式：拖动房间或装饰调整位置 · 选中地砖后点击地面铺设";
+    if (!state.tipsSeen.decorModeIntro) {
+      state.tipsSeen.decorModeIntro = true;
+      toast("装修三步：① 选砖（仓库/买砖）② 点击或拖动地面铺 ③ 完成后点右侧「退出装修」。", "gold", "hammer");
+    }
     const barBtn = document.querySelector(".placement-bar [data-action='placement-cancel']");
     if (barBtn) barBtn.textContent = "退出装修";
     const tools = $("#placementTools");
@@ -4181,7 +4432,8 @@
   function tileRowsHTML() {
     const floor = state.currentFloor || 0;
     const stock = tileStockOf(floor);
-    const note = '<p class="decorate-tip">地砖按块购买，单价 1–5 金；买好后点「铺这种」进入铺设，可单块点选、拖矩形、擦除与撤销。</p>';
+    const note = '<div class="tile-flow"><b>① 买砖</b><i>▸</i><b>② 自动存入仓库</b><i>▸</i><b>③ 点「铺这种」铺设</b></div>' +
+      '<p class="decorate-tip">买下的地砖会存进仓库（全楼层通用），不用马上铺，也不会丢。</p>';
     return note + '<div class="tile-list">' + D.TILE_PACKS.map(function (pack) {
       const owned = stock[pack.id] || 0;
       const unit = tileUnitPrice(pack);
@@ -4190,7 +4442,7 @@
       return '<div class="tile-row">' +
         '<img class="tile-thumb" src="' + (window.CastleScene && window.CastleScene.tileThumb ? window.CastleScene.tileThumb(pack.id) : "") + '" alt="">' +
         '<div class="tile-copy"><b>' + pack.name + '</b><span>' + pack.desc + '</span>' +
-        '<em>单价 ' + unit + ' 金/块 · 本层库存 ' + owned + ' 块</em></div>' +
+        '<em>单价 ' + unit + ' 金/块 · 仓库库存 ' + owned + ' 块（全楼层通用）</em></div>' +
         '<div class="tile-actions"><span class="tile-price">' + unit + ' 金/块</span>' +
         '<button class="btn btn-wood btn-small" data-action="buy-tile" data-id="' + pack.id + '" data-count="1"' + (can1 ? "" : " disabled") + '>买 1</button>' +
         '<button class="btn btn-wood btn-small" data-action="buy-tile" data-id="' + pack.id + '" data-count="10"' + (can10 ? "" : " disabled") + '>买 10</button>' +
@@ -4263,8 +4515,8 @@
         return '<button class="floor-btn' + (i === targetFloor ? " active" : "") + '" data-action="warehouse-floor" data-floor="' + i + '">第 ' + (i + 1) + ' 层</button>';
       }).join("") + '</div>' +
       (roomCards ? '<div class="catalog-grid">' + roomCards + "</div>" : '<div class="floor-warning" style="background:#f1e6cd;border-color:#c2a678;color:#7a5c39">仓库里还没有房间。拆除扩建层房间后会收进这里。</div>') +
-      '<div class="decorate-head" style="margin-top:10px"><b>地砖</b><span>擦除/撤销后收进这里</span></div>' +
-      (tileCards ? '<div class="warehouse-tiles">' + tileCards + "</div>" : '<p class="decorate-tip">还没有收起的地砖。用橡皮擦掉或撤销铺砖后会进仓库。</p>') +
+      '<div class="decorate-head" style="margin-top:10px"><b>地砖</b><span>购买、擦除、撤销后都存在这里</span></div>' +
+      (tileCards ? '<div class="warehouse-tiles">' + tileCards + "</div>" : '<p class="decorate-tip">仓库里还没有地砖。去工坊「地砖」页购买后会存在这里。</p>') +
       '<div class="modal-actions"><button class="btn btn-primary" data-action="close-modal">关闭</button></div></div>',
       { className: "modal-warehouse" }
     );
@@ -4455,7 +4707,7 @@
       return '<div class="tile-row">' +
         '<img class="tile-thumb" src="' + (window.CastleScene && window.CastleScene.tileThumb ? window.CastleScene.tileThumb(pack.id) : "") + '" alt="">' +
         '<div class="tile-copy"><b>' + pack.name + '</b><span>' + pack.desc + '</span>' +
-        '<em>每包 ' + pack.count + ' 块 · 本层已有 ' + owned + ' 块</em></div>' +
+        '<em>每包 ' + pack.count + ' 块 · 仓库已有 ' + owned + ' 块</em></div>' +
         '<div class="tile-actions"><span class="tile-price">' + pack.cost.gold + ' 金</span>' +
         '<button class="btn btn-wood btn-small" data-action="buy-tile" data-id="' + pack.id + '"' + (can ? "" : " disabled") + '>买一包</button>' +
         '<button class="btn btn-gold btn-small" data-action="brush-tile" data-id="' + pack.id + '">铺这种</button>' +
@@ -4665,50 +4917,9 @@
   }
 
   function updateLedgerScrim() {
-    const resizer = $("#ledgerResizer");
-    const ledgerEl = $(".ledger");
-    if (resizer && ledgerEl) {
-      let drag = null;
-      resizer.addEventListener("pointerdown", function (e) {
-        if (window.innerWidth <= 1080) return;
-        drag = { x: e.clientX, w: ledgerEl.getBoundingClientRect().width };
-        resizer.setPointerCapture(e.pointerId);
-        document.body.classList.add("resizing-ledger");
-        e.preventDefault();
-      });
-      resizer.addEventListener("pointermove", function (e) {
-        if (!drag) return;
-        const width = drag.w - (e.clientX - drag.x);
-        applyLedgerWidth(width);
-      });
-      resizer.addEventListener("pointerup", function () {
-        if (!drag) return;
-        drag = null;
-        document.body.classList.remove("resizing-ledger");
-        savePrefs();
-      });
-      resizer.addEventListener("dblclick", function () {
-        ui.ledgerWidth = 0;
-        document.documentElement.style.removeProperty("--ledger-w");
-        window.dispatchEvent(new Event("resize"));
-        savePrefs();
-      });
-    }
-    document.addEventListener("mouseover", function (e) {
-      const el = e.target.closest ? e.target.closest("[data-hover-room]") : null;
-      if (!el) return;
-      const room = currentFloorRooms()[el.dataset.hoverRoom];
-      if (!room) { window.__hoverRoom = null; return; }
-      const r = roomRectOf(room);
-      window.__hoverRoom = { x: r.x, y: r.y, w: r.w, h: r.h };
-    });
-    document.addEventListener("mouseout", function (e) {
-      const el = e.target.closest ? e.target.closest("[data-hover-room]") : null;
-      if (el) window.__hoverRoom = null;
-    });
     const scrim = $("#ledgerScrim");
     if (!scrim) return;
-    const drawer = window.innerWidth <= 1080;
+    const drawer = isDrawerMode();
     const show = drawer && started && !ui.sidebarCollapsed;
     scrim.hidden = !show;
     scrim.classList.toggle("show", show);
@@ -4723,7 +4934,7 @@
     if (game) game.classList.toggle("sidebar-collapsed", ui.sidebarCollapsed);
     if (expand) { expand.hidden = !ui.sidebarCollapsed; expand.title = "展开账房（Ctrl/⌘+B）"; expand.setAttribute("aria-expanded", String(!ui.sidebarCollapsed)); }
     if (collapse) { collapse.title = "收起账房（Ctrl/⌘+B）"; collapse.setAttribute("aria-expanded", String(!ui.sidebarCollapsed)); }
-    document.body.classList.toggle("drawer-open", window.innerWidth <= 1080 && !ui.sidebarCollapsed);
+    document.body.classList.toggle("drawer-open", isDrawerMode() && !ui.sidebarCollapsed);
     if (ui.ready) savePrefs();
     window.dispatchEvent(new Event("resize"));
   }
@@ -5483,8 +5694,9 @@
       function layerPoint(e) {
         const frame = $("#sceneFrame");
         if (!frame) return null;
-        const r = frame.getBoundingClientRect();
-        return { x: (e.clientX - r.left) / r.width * 720, y: (e.clientY - r.top) / r.height * 405 };
+        const r = viewRect(frame);
+        const p = viewPoint(e.clientX, e.clientY);
+        return { x: (p.x - r.left) / r.width * 720, y: (p.y - r.top) / r.height * 405 };
       }
       placeLayer.addEventListener("pointermove", function (e) {
         const p = layerPoint(e);
@@ -5586,7 +5798,7 @@
     if (resizer && ledgerEl) {
       let drag = null;
       resizer.addEventListener("pointerdown", function (e) {
-        if (window.innerWidth <= 1080) return;
+        if (isDrawerMode()) return;
         drag = { x: e.clientX, w: ledgerEl.getBoundingClientRect().width };
         resizer.setPointerCapture(e.pointerId);
         document.body.classList.add("resizing-ledger");
@@ -5624,20 +5836,23 @@
     });
     const scrim = $("#ledgerScrim");
     if (scrim) scrim.addEventListener("click", function () { setSidebarCollapsed(true); });
-    if (window.innerWidth <= 1080) setSidebarCollapsed(true);
-    // 右缘滑动开关账房抽屉
+    if (isDrawerMode()) setSidebarCollapsed(true);
+    // 右缘滑动开关账房抽屉（坐标先换算到页面内部坐标，横屏旋转时也正确）
     let swipe = null;
     document.addEventListener("pointerdown", function (e) {
       if (ui.placement || ui.decorMode) return;
-      const edge = window.innerWidth - e.clientX;
+      const p = viewPoint(e.clientX, e.clientY);
+      const edge = viewSize().w - p.x;
       const drawerOpen = !ui.sidebarCollapsed;
       if (!drawerOpen && edge > 42) return;
-      swipe = { x: e.clientX, y: e.clientY, t: Date.now() };
+      swipe = { x: p.x, y: p.y, t: Date.now() };
     }, { passive: true });
+    document.addEventListener("pointercancel", function () { swipe = null; }, { passive: true });
     document.addEventListener("pointerup", function (e) {
       if (!swipe) return;
-      const dx = e.clientX - swipe.x;
-      const dy = e.clientY - swipe.y;
+      const p = viewPoint(e.clientX, e.clientY);
+      const dx = p.x - swipe.x;
+      const dy = p.y - swipe.y;
       const dt = Date.now() - swipe.t;
       swipe = null;
       if (dt > 900 || Math.abs(dx) < 46 || Math.abs(dy) > 70) return;
@@ -5714,6 +5929,9 @@
         startPlacement("room", el.dataset.type, { fromWarehouse: true });
       }
       else if (action === "rename-confirm") applyRename();
+      else if (action === "rename-skip") finishNaming();
+      else if (action === "exp-guide-skip") skipExpGuide();
+      else if (action === "goto-expansion") { closeModal(true); switchView("expansion"); }
       else if (action === "floor-pick") {
         const kind = el.dataset.kind;
         const id = el.dataset.id;
@@ -5748,7 +5966,7 @@
           const r = roomRectOf(room);
           window.__focusRoom = { x: r.x, y: r.y, w: r.w, h: r.h, until: Date.now() + 3200 };
           closeModal(true);
-          if (window.innerWidth <= 1080) setSidebarCollapsed(true);
+          if (isDrawerMode()) setSidebarCollapsed(true);
           toast("已在场景中标出这间房。", "neutral", "sparkle");
         }
       }
@@ -5823,9 +6041,10 @@
         return;
       }
       if (e.key === "Escape") {
+        if (ui.namingIntro) { e.preventDefault(); finishNaming(); return; }
         if (ui.placement) { e.preventDefault(); cancelPlacement(); return; }
         if (ui.decorMode) { e.preventDefault(); exitDecorMode(); return; }
-        if (window.innerWidth <= 1080 && !ui.sidebarCollapsed) { e.preventDefault(); setSidebarCollapsed(true); return; }
+        if (isDrawerMode() && !ui.sidebarCollapsed) { e.preventDefault(); setSidebarCollapsed(true); return; }
         if (ui.modalOpen) { e.preventDefault(); closeModal(); }
         return;
       }
@@ -5860,7 +6079,7 @@
     setSpeedButtons(1);
     renderAll(true);
     saveState(true);
-    showIntroDialogue();
+    openRenameModal(true);
   }
 
   function toggleMute() {
@@ -5947,6 +6166,24 @@
   function escapeHTML(text) {
     return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
+  // 横屏适配（orient.js 把页面整体旋转 90°）下的坐标换算；未启用时为恒等映射
+  function viewPoint(cx, cy) {
+    const V = window.__castleView;
+    return V && V.point ? V.point(cx, cy) : { x: cx, y: cy };
+  }
+  function viewRect(el) {
+    const V = window.__castleView;
+    return V && V.rect ? V.rect(el) : el.getBoundingClientRect();
+  }
+  function viewSize() {
+    const V = window.__castleView;
+    return V && V.lw ? { w: V.lw, h: V.lh } : { w: window.innerWidth, h: window.innerHeight };
+  }
+  // 账房是否为抽屉模式（手机 / 窄屏 / 矮屏）
+  function isDrawerMode() {
+    const V = window.__castleView;
+    return V && typeof V.compact === "boolean" ? V.compact : window.innerWidth <= 1080;
+  }
   function clamp(v, min, max) { v = Number(v); return isFinite(v) ? Math.max(min, Math.min(max, v)) : min; }
 
   function fitScene() {
@@ -6016,5 +6253,8 @@
     }
   };
 
-  init();
+  // 容器内存储需要先异步读回存档，再启动游戏（window.__castleBoot 由 storage.js 提供，线上版不存在）
+  const boot = window.__castleBoot;
+  if (boot && typeof boot.then === "function") boot.then(init, init);
+  else init();
 })();

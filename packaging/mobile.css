@@ -1,0 +1,215 @@
+/* 城堡物语 · 打包版 手机 / 横屏适配（配合 orient.js）
+ * html.rot-land : 竖屏宿主，整页旋转为横屏
+ * html.m-compact: 手机紧凑布局（账房为右侧抽屉，滑入滑出）
+ * html.m-short  : 逻辑高度 <= 340（小屏手机），进一步压缩
+ * html.m-narrow : 逻辑宽度 <= 700
+ * --app-w/--app-h 为逻辑宽高；--lvw/--lvh 为逻辑 1vw/1vh（竖屏旋转时 vw/vh 会失真，统一改用它们）
+ */
+
+/* ---------- 通用：触摸与基础 ---------- */
+html { background: #0b0a12; touch-action: manipulation; -webkit-touch-callout: none; -webkit-text-size-adjust: 100%; }
+body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
+input, textarea { -webkit-user-select: text; user-select: text; }
+button { touch-action: manipulation; }
+
+/* ---------- 页面外壳：紧凑模式固定为逻辑横屏尺寸 ---------- */
+html.m-compact, html.m-compact body { width: 100%; height: 100%; overflow: hidden; }
+html.m-compact body {
+  position: fixed; left: 0; top: 0;
+  width: 100vw; height: 100vh;
+  width: var(--app-w, 100vw); height: var(--app-h, 100vh);
+}
+/* 竖屏宿主：顺时针旋转 90°，页面顶部落在屏幕右侧 */
+html.rot-land body {
+  transform: translate(var(--app-h, 100vw), 0) rotate(90deg);
+  -webkit-transform: translate(var(--app-h, 100vw), 0) rotate(90deg);
+  transform-origin: 0 0; -webkit-transform-origin: 0 0;
+}
+/* 刘海 / 圆角安全区：旋转后 逻辑上=物理右、逻辑右=物理下、逻辑下=物理左、逻辑左=物理上 */
+html.m-compact .app {
+  height: 100%; min-height: 0 !important; overflow: hidden;
+  padding: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
+}
+html.m-compact.rot-land .app {
+  padding: env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px) env(safe-area-inset-top, 0px);
+}
+
+/* ---------- 顶栏：单行 44px ---------- */
+html.m-compact { --topbar-h: 44px; }
+html.m-compact .topbar {
+  height: 44px !important; flex: 0 0 44px !important; flex-wrap: nowrap !important;
+  gap: 4px !important; padding: 0 6px !important; overflow: hidden;
+  border-bottom-width: 3px;
+}
+html.m-compact .brand { flex: 0 0 auto; gap: 0; }
+html.m-compact .brand-copy { display: none !important; }
+html.m-compact .brand-mark { width: 28px; height: 28px; flex: 0 0 28px; }
+html.m-compact .brand-mark img { width: 24px; height: 24px; }
+html.m-compact .resource-strip {
+  order: 0 !important; flex: 1 1 auto !important; flex-basis: auto !important; min-width: 0;
+  justify-content: flex-start; gap: 3px !important; overflow: hidden; padding: 0;
+}
+html.m-compact .resource-pill { min-width: 0; flex: 0 1 auto; padding: 2px 5px 2px 3px; gap: 3px; }
+html.m-compact .resource-pill img { width: 20px; height: 20px; flex: 0 0 20px; }
+html.m-compact .resource-pill .res-name, html.m-compact .resource-pill .res-rate { display: none !important; }
+html.m-compact .resource-pill .res-value { font-size: 14px; }
+html.m-compact .top-actions { gap: 3px !important; flex: 0 0 auto; }
+html.m-compact .time-widget { min-width: 0; padding: 1px 4px; }
+html.m-compact .time-widget .season-text, html.m-compact .time-widget .weather-text, html.m-compact .time-widget .clock-line { display: none !important; }
+html.m-compact .time-widget .day-text { font-size: 10px; white-space: nowrap; }
+html.m-compact .speed-btn { width: 24px; height: 30px; font-size: 10px; }
+html.m-compact .top-quick-btn { min-width: 46px; height: 36px; padding: 1px 3px; gap: 0; border-width: 2px; }
+html.m-compact .top-quick-btn img { width: 17px; height: 17px; }
+html.m-compact .top-quick-btn span { font-size: 9px; }
+html.m-compact .top-quick-btn em { top: 0; right: 1px; min-width: 11px; font-size: 8px; line-height: 12px; }
+html.m-compact .top-actions .square-btn { display: grid !important; width: 32px; height: 32px; }
+html.m-compact .top-actions .square-btn img { width: 18px; height: 18px; }
+html.m-compact.m-narrow .top-actions .square-btn[data-action="help"] { display: none !important; }
+html.m-compact.m-narrow .time-widget { display: none !important; }
+
+/* ---------- 任务引导：手机上浮在场景左下角（原先被顶栏隐藏，新手看不到下一步） ---------- */
+html.m-compact .top-objective {
+  display: flex !important; position: fixed; left: 10px; bottom: 10px; z-index: 40;
+  height: 44px !important; min-width: 0 !important; flex: none !important;
+  width: auto; max-width: 300px; max-width: calc(var(--lvw, 8px) * 62);
+  padding: 3px 5px !important; gap: 5px !important;
+  box-shadow: inset 0 0 0 1px #61472f, 0 3px 0 rgba(0,0,0,.55), 0 0 12px rgba(0,0,0,.5);
+}
+html.m-compact .top-objective:empty,
+html.m-compact body.drawer-open .top-objective,
+html.m-compact body.placement-on .top-objective { display: none !important; }
+html.m-compact .top-obj-badge { width: 28px !important; height: 28px !important; flex: 0 0 28px !important; font-size: 14px !important; }
+html.m-compact .top-obj-kicker { display: none; }
+html.m-compact .top-obj-title { font-size: 12px !important; max-width: 150px; }
+html.m-compact .top-obj-meta { display: flex !important; font-size: 9px; }
+html.m-compact .top-obj-meta .top-obj-reward { display: none; }
+html.m-compact .top-obj-main { min-height: 32px !important; padding: 3px 8px !important; font-size: 11px !important; }
+html.m-compact .top-obj-trade { display: inline-block !important; min-height: 24px !important; padding: 2px 5px !important; font-size: 9px !important; }
+html.m-compact.m-short .top-objective { height: 38px !important; bottom: 6px; }
+html.m-compact.m-short .top-obj-meta { display: none !important; }
+
+/* ---------- 主区域：场景占满，账房变抽屉 ---------- */
+html.m-compact .game {
+  display: block !important; position: relative; flex: 1 1 auto; min-height: 0; height: auto !important;
+  padding: 3px 4px 4px !important; gap: 0 !important; grid-template-columns: none !important;
+}
+html.m-compact .stage { height: 100%; gap: 3px !important; }
+html.m-compact .stage-footer { display: none !important; }
+
+/* 场景上方导航：压成 30px 单行 */
+html.m-compact .scene-topnav { min-height: 30px !important; height: 32px; padding: 2px 4px !important; gap: 6px !important; border-width: 2px; }
+html.m-compact .scene-topnav .scene-location { display: none !important; }
+html.m-compact .scene-topnav .view-btn { min-height: 24px; padding: 2px 7px; font-size: 11px; }
+html.m-compact .scene-topnav .view-btn img { width: 14px; height: 14px; }
+html.m-compact .scene-topnav .progress-widget {
+  width: 190px !important; flex: 0 0 190px !important; margin-left: auto;
+  display: flex; align-items: center; gap: 6px; padding: 2px 6px !important; height: 26px;
+}
+html.m-compact .scene-topnav .progress-head { flex: 0 0 auto; gap: 6px; margin: 0; }
+html.m-compact .scene-topnav .progress-track { flex: 1 1 auto; min-width: 30px; margin: 0; }
+html.m-compact .scene-topnav .progress-sub { display: none !important; }
+/* 提示气泡放在导航行下沿，不盖住视图按钮 */
+html.m-compact .scene-topnav .toast-stack {
+  top: 100%; transform: translate(-50%, 6px); max-width: 78%;
+}
+html.m-compact .scene-ticker { max-width: 46% !important; font-size: 10px !important; }
+html.m-compact.m-narrow .scene-ticker { display: none !important; }
+html.m-compact .scene-holder { min-height: 0 !important; flex: 1 1 auto; }
+html.m-compact .floor-strip {
+  min-height: 28px !important; padding: 2px 6px !important; gap: 5px !important;
+  flex-wrap: nowrap !important; overflow-x: auto; -webkit-overflow-scrolling: touch;
+}
+html.m-compact .floor-strip .floor-btn { height: 22px !important; min-width: 32px !important; font-size: 11px !important; flex: 0 0 auto; }
+html.m-compact .floor-strip-stats { font-size: 10px !important; gap: 8px !important; flex: 0 0 auto; flex-wrap: nowrap !important; }
+
+/* ---------- 账房抽屉 ---------- */
+html.m-compact .game .ledger {
+  display: flex !important;
+  position: fixed; right: 0; top: 0; bottom: 0; left: auto; z-index: 50;
+  width: 300px; width: calc(var(--lvw, 8px) * 44); min-width: 292px; max-width: 390px;
+  min-height: 0 !important; max-height: none !important; height: auto;
+  border-width: 0 0 0 3px;
+  box-shadow: -4px 0 0 rgba(0,0,0,.3), inset 2px 0 0 #f9edcc;
+  -webkit-transform: translate3d(104%, 0, 0); transform: translate3d(104%, 0, 0);
+  visibility: hidden;
+  transition: transform .28s cubic-bezier(.2,.8,.25,1), -webkit-transform .28s cubic-bezier(.2,.8,.25,1), visibility 0s linear .28s;
+  will-change: transform; contain: layout paint;
+}
+html.m-compact .game:not(.sidebar-collapsed) .ledger {
+  -webkit-transform: translate3d(0, 0, 0); transform: translate3d(0, 0, 0);
+  visibility: visible;
+  transition: transform .28s cubic-bezier(.2,.8,.25,1), -webkit-transform .28s cubic-bezier(.2,.8,.25,1), visibility 0s;
+}
+html.m-compact .ledger::before { display: none; }
+html.m-compact .ledger-resizer { display: none !important; }
+html.m-compact .ledger-head { padding: 4px 8px 4px 10px; gap: 6px; border-bottom-width: 2px; }
+html.m-compact .ledger-title { gap: 6px; }
+html.m-compact .ledger-icon { width: 24px; height: 24px; }
+html.m-compact .ledger-icon img { width: 18px; height: 18px; }
+html.m-compact .ledger-title h2 { font-size: 17px; letter-spacing: 2px; }
+html.m-compact .ledger-title span { display: none; }
+html.m-compact .ledger-seal { display: none; }
+html.m-compact .ledger-collapse {
+  display: grid !important; width: 34px; height: 34px; flex: 0 0 34px; margin-left: auto;
+}
+html.m-compact .ledger-tabs { border-bottom-width: 2px; }
+html.m-compact .tab-btn { flex-direction: row; justify-content: center; gap: 4px; padding: 6px 2px; font-size: 12px; letter-spacing: 0; min-height: 34px; }
+html.m-compact .tab-btn img { width: 16px; height: 16px; }
+/* 注意：竖屏旋转时 overflow-x:hidden 会让 Chrome 的触摸滚动整体失效，这里必须用 auto */
+html.m-compact .ledger-body {
+  padding: 8px 8px 12px; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  overflow-x: auto; overflow-y: auto; scrollbar-gutter: auto;
+}
+html.m-compact .ledger-body::-webkit-scrollbar { width: 4px; }
+
+/* 遮罩：淡入淡出 */
+html.m-compact .ledger-scrim {
+  display: block !important; position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 45;
+  background: rgba(10,7,5,.52); opacity: 0; pointer-events: none; visibility: hidden;
+  transition: opacity .28s ease, visibility 0s linear .28s;
+}
+html.m-compact .ledger-scrim.show { opacity: 1; pointer-events: auto; visibility: visible; transition: opacity .28s ease, visibility 0s; }
+
+/* 展开把手：右缘小标签，抽屉打开时隐藏 */
+html.m-compact .ledger-expand {
+  right: 0; top: 50%; margin-top: -42px; width: 30px; min-height: 84px; padding: 8px 2px; gap: 4px; z-index: 40;
+  display: flex !important; opacity: .94;
+  transition: transform .15s ease, opacity .2s ease;
+}
+html.m-compact .ledger-expand[hidden] { display: none !important; }
+html.m-compact .ledger-expand img { width: 14px; height: 14px; }
+html.m-compact .ledger-expand .vtext i { font-size: 11px; }
+
+/* ---------- 弹窗：用逻辑视口尺寸，矮屏内部滚动 ---------- */
+html.m-compact .modal-backdrop { padding: 6px !important; }
+html.m-compact .modal {
+  width: 92%; width: calc(var(--lvw, 8px) * 94); max-width: 760px;
+  max-height: 92%; max-height: calc(var(--lvh, 4px) * 94);
+  overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+}
+html.m-compact .modal-catalog .modal, html.m-compact .modal-tiles .modal, html.m-compact .modal-trade .modal,
+html.m-compact .modal-tutorial .modal, html.m-compact .modal-shop .modal { width: calc(var(--lvw, 8px) * 94); max-width: 760px; }
+html.m-compact .modal .catalog-grid, html.m-compact .modal .room-shop-grid { grid-template-columns: 1fr 1fr; }
+html.m-compact .festival-stage { width: calc(var(--lvw, 8px) * 94); max-width: 880px; }
+html.m-compact .festival-crowd { max-height: calc(var(--lvh, 4px) * 30); }
+
+/* ---------- 场景内浮层 ---------- */
+html.m-compact .placement-bar { bottom: 8px; max-width: calc(100% - 12px); }
+html.m-compact .scene-tooltip { max-width: 70%; }
+
+/* ---------- 开场封面 ---------- */
+html.m-compact .cover-content { bottom: 10px; width: 92%; }
+html.m-compact .cover-kicker, html.m-compact .cover-quote, html.m-compact .cover-foot, html.m-compact .start-screen .start-credit { display: none; }
+html.m-compact .cover-title { font-size: 44px; margin: 0; letter-spacing: .1em; text-indent: .1em; }
+html.m-compact .cover-subtitle { font-size: 14px; }
+html.m-compact .cover-actions { margin-top: 10px; }
+html.m-compact .cover-actions .btn { min-width: 150px; padding: 7px 14px; font-size: 13px; }
+
+/* ---------- 小屏手机（逻辑高度 <= 340） ---------- */
+html.m-short .scene-topnav { min-height: 26px !important; }
+html.m-short .scene-topnav .view-btn { min-height: 20px; padding: 1px 6px; font-size: 10px; }
+html.m-short .ledger-title h2 { font-size: 15px; }
+html.m-short .ledger-head { padding-top: 2px; padding-bottom: 2px; }
+html.m-short .ledger-collapse { width: 30px; height: 30px; flex-basis: 30px; }
+html.m-short .tab-btn { min-height: 30px; padding: 4px 2px; }
+html.m-short .cover-title { font-size: 36px; }

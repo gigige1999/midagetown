@@ -4,3 +4,10 @@ Thumbs.db
 .DS_Store?
 ._*
 node_modules/
+
+# 打包产物与本地预览
+.skill/
+pc-build/
+xhs-build/
+*.zip
+宣传图/

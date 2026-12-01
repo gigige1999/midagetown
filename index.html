@@ -77,7 +77,7 @@
         <div class="scene-topnav">
           <div class="scene-location">
             <span class="loc-icon"><img data-icon="crown" alt=""></span>
-            <span class="loc-copy"><strong id="sceneLocationTitle">风息堡庭院</strong><em id="sceneLocationSub">WINDREST COURTYARD</em></span>
+            <span class="loc-copy" id="sceneLocationCopy" title="点击修改城堡名字" style="cursor:pointer"><strong id="sceneLocationTitle">风息堡庭院</strong><em id="sceneLocationSub">WINDREST COURTYARD</em></span>
           </div>
           <div class="view-switch" id="viewSwitch" hidden>
             <button class="view-btn active" data-view="outdoor"><img data-icon="leaf" alt="">庭院</button>
@@ -114,6 +114,8 @@
                   <button class="tool-btn active" data-action="tile-tool" data-tool="paint">铺</button>
                   <button class="tool-btn" data-action="tile-tool" data-tool="erase">擦</button>
                   <button class="tool-btn" data-action="tile-tool" data-tool="move">移</button>
+                  <button class="tool-btn" data-action="open-warehouse" title="从仓库里选地砖">选砖</button>
+                  <button class="tool-btn" data-action="open-tile-shop" title="购买地砖，买下存入仓库">买砖</button>
                   <button class="tool-btn" data-action="tile-undo">撤销</button>
                 </div>
                 <span id="placementHint">移动光标选择位置</span>

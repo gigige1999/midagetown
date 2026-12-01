@@ -4617,6 +4617,9 @@ window.CastleScene = (function () {
     }
   }
 
+  function castleNameOf() { return (stateRef && stateRef.castleName) || "风息堡"; }
+  function escTT(v) { return String(v).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+
   function drawLandScene(state, dt) {
     const hour = hourOf(state);
     const night = nightAmount(hour);
@@ -4730,8 +4733,10 @@ window.CastleScene = (function () {
     // 木牌
     R(ctx, 294, 76, 132, 34, "#4b3320");
     R(ctx, 298, 80, 124, 26, "#d9c18e");
-    ctx.fillStyle = "#4b3320"; ctx.font = "12px FusionPixel, FusionPixelExtra, monospace"; ctx.textAlign = "center";
-    ctx.fillText("风息堡领地", 360, 98);
+    const signText = ((state && state.castleName) || "风息堡") + "领地";
+    const signSize = Math.max(7, Math.min(12, Math.floor(116 / Math.max(1, signText.length))));
+    ctx.fillStyle = "#4b3320"; ctx.font = signSize + "px FusionPixel, FusionPixelExtra, monospace"; ctx.textAlign = "center";
+    ctx.fillText(signText, 360, 98);
     ctx.textAlign = "left";
     // 草与花
     for (let i = 0; i < 26; i++) {
@@ -5810,11 +5815,22 @@ window.CastleScene = (function () {
   /* ---------------------------------------------------------
      交互
      --------------------------------------------------------- */
+  // 横屏适配（页面被整体旋转 90°）时，把屏幕坐标换算为页面内部坐标；未启用时原样返回
+  function viewPoint(e) {
+    const V = window.__castleView;
+    return V && V.point ? V.point(e.clientX, e.clientY) : { x: e.clientX, y: e.clientY };
+  }
+  function viewRect(el) {
+    const V = window.__castleView;
+    return V && V.rect ? V.rect(el) : el.getBoundingClientRect();
+  }
+
   function logicalPos(e) {
-    const rect = canvas.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * W;
-    const y = ((e.clientY - rect.top) / rect.height) * H;
-    return { x: x, y: y, cx: e.clientX, cy: e.clientY };
+    const rect = viewRect(canvas);
+    const p = viewPoint(e);
+    const x = ((p.x - rect.left) / rect.width) * W;
+    const y = ((p.y - rect.top) / rect.height) * H;
+    return { x: x, y: y, cx: p.x, cy: p.y };
   }
 
   function findHover(pos) {
@@ -5869,12 +5885,12 @@ window.CastleScene = (function () {
       return '<div class="tt-title">城堡猫</div><div class="tt-sub">它把这里当成了家。</div><div class="tt-hint">点击摸一摸</div>';
     }
     if (target.type === "player") {
-      return '<div class="tt-title">你 · 风息堡主人</div><div class="tt-sub">今天也要把城堡修好。</div><div class="tt-hint">点击打开手记</div>';
+      return '<div class="tt-title">你 · ' + escTT(castleNameOf()) + '主人</div><div class="tt-sub">今天也要把城堡修好。</div><div class="tt-hint">点击打开手记</div>';
     }
     if (target.type === "castle") {
       const stage = getCastleStage(stateRef);
       const stageNames = ["沉睡的废墟", "第一缕炊烟", "修补的屋顶", "旗帜重新升起", "灯火与钟声"];
-      return '<div class="tt-title">风息堡</div><div class="tt-sub">复兴阶段：<b>' + stageNames[stage] + '</b></div><div class="tt-hint">点击查看城堡</div>';
+      return '<div class="tt-title">' + escTT(castleNameOf()) + '</div><div class="tt-sub">复兴阶段：<b>' + stageNames[stage] + '</b></div><div class="tt-hint">点击查看城堡</div>';
     }
     return null;
   }
@@ -5911,7 +5927,8 @@ window.CastleScene = (function () {
     hover = target;
     canvas.classList.toggle("pointer", !!target);
     if (target) {
-      showTooltip(target, { cx: e.clientX - canvas.getBoundingClientRect().left, cy: e.clientY - canvas.getBoundingClientRect().top });
+      const cr = viewRect(canvas);
+      showTooltip(target, { cx: pos.cx - cr.left, cy: pos.cy - cr.top });
     } else {
       hideTooltip();
     }
