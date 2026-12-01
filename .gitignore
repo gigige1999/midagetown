@@ -10,4 +10,5 @@ node_modules/
 pc-build/
 xhs-build/
 *.zip
+!dist/*.zip
 宣传图/
